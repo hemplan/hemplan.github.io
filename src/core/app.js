@@ -2166,7 +2166,7 @@ function setView(v){
   view = v;
   $('#vPlan').setAttribute('aria-pressed', v === 'plan'); $('#v3d').setAttribute('aria-pressed', v === '3d'); $('#vWalk').setAttribute('aria-pressed', v === 'walk');
   planCv.hidden = v !== 'plan'; c3.hidden = v === 'plan';
-  $('#zoomBtns').hidden = v !== 'plan'; $('#hud').hidden = v !== 'plan';
+  $('#zoomBtns').hidden = v !== 'plan'; $('#hud').hidden = v !== 'plan'; $('#bRender').hidden = v === 'plan';
   $('#cross').hidden = v !== 'walk'; $('#walkHelp').hidden = v !== 'walk'; $('#walkInfo').hidden = true;
   $('#dpad').classList.toggle('show', v === 'walk');
   if (v !== 'plan'){ resize3D(); setSky(); }
@@ -2428,6 +2428,87 @@ async function exportFile(){
   persist();
   const fname = (S.name || 'lagenhet').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '').toLowerCase() + '.hemplan.json';
   await saveFile(fname, data, 'Exporterad som ' + fname);
+}
+/* ============================== photo-realistic render with Gemini ==============================
+   A picture of the 3D view is sent to the Gemini API with the viewer's own API key (Google AI Studio).
+   Inside Claude the page may not contact other sites, so there the picture is saved and Gemini opened instead. */
+const GEMINI = { url:'https://generativelanguage.googleapis.com/v1beta/interactions', rev:'2026-05-20', models:[['gemini-nano-banana-2.1', 'Nano Banana 2.1 (rekommenderad)'], ['gemini-3-pro-image', 'Nano Banana Pro (högst kvalitet)'], ['gemini-3.1-flash-lite-image', 'Nano Banana 2 Lite (snabbast, billigast)']] };
+const GM_KEY = 'hemplan.gemini', GM_PROMPT = 'ljussätt och gör verklighetstrogen';
+const gmPrefs = () => { try { return JSON.parse(localStorage.getItem(GM_KEY) || '{}'); } catch { return {}; } };
+const gmSave = o => { try { localStorage.setItem(GM_KEY, JSON.stringify(Object.assign(gmPrefs(), o))); } catch {} };
+const inClaude = () => !!window.claude?.use;
+function capture3D(){
+  if (view === 'walk') stepWalk(0); else stepOrbit();
+  renderer.render(scene, cam); // read the canvas in the same task, before the browser clears it
+  return renderer.domElement.toDataURL('image/jpeg', 0.92);
+}
+const dataUrlBlob = u => { const [h, b] = u.split(','), bin = atob(b), a = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) a[i] = bin.charCodeAt(i); return new Blob([a], { type:h.match(/data:([^;]+)/)[1] }); };
+const shotName = ext => (S.name || 'hemplan').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/gi, '-').toLowerCase() + '-' + new Date().toISOString().slice(0, 16).replace(/[:T]/g, '') + ext;
+async function gmCall(key, model, prompt, jpeg){
+  const body = JSON.stringify({ model, input:[{ type:'text', text:prompt }, { type:'image', mime_type:'image/jpeg', data:jpeg.split(',')[1] }] });
+  const send = withRev => fetch(GEMINI.url, { method:'POST', headers:Object.assign({ 'Content-Type':'application/json', 'x-goog-api-key':key }, withRev ? { 'Api-Revision':GEMINI.rev } : {}), body });
+  let r; try { r = await send(true); } catch { r = await send(false); } // in case the extra header is refused
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error?.message || ('Gemini svarade ' + r.status));
+  let img = j.output_image?.data ? j.output_image : null;
+  if (!img) for (const st of j.steps || []) for (const c of st.content || []) if (c.type === 'image' && c.data) img = c;
+  if (!img) throw new Error(j.output_text || 'Gemini skickade ingen bild tillbaka. Prova igen eller ändra texten.');
+  return 'data:' + (img.mime_type || img.mimeType || 'image/png') + ';base64,' + img.data;
+}
+function openRender(){
+  if (!ok3d || view === 'plan') return;
+  if (document.pointerLockElement) document.exitPointerLock?.();
+  const shot = capture3D(), pr = gmPrefs();
+  if (inClaude()){
+    const m = modal(`<b>Gör verklighetstrogen med Gemini</b>
+      <div class="gm-imgs"><figure><img src="${shot}" alt="Bild av 3D-vyn"><figcaption>Bild av vyn</figcaption></figure>
+        <div class="hint">Inuti Claude får sidan inte kontakta Google. Gör så här:<br>1. Spara bilden.<br>2. Öppna Gemini och ladda upp bilden.<br>3. Klistra in texten nedan och skicka.<br><br>Vill du att det sker med en knapp hela vägen, använd webbversionen av Hemplan.</div></div>
+      <label class="f">Text till Gemini<input type="text" id="gmPrompt" value="${esc(pr.prompt || GM_PROMPT)}"></label>
+      <div class="row"><button class="btn primary" id="gmSaveShot">Spara bilden</button><button class="btn" id="gmCopy">Kopiera texten</button><a class="btn" href="https://gemini.google.com/app" target="_blank" rel="noopener">Öppna Gemini</a><button class="btn" data-close>Stäng</button></div>`);
+    m.querySelector('.card').style.width = 'min(760px, 100%)';
+    $('#gmSaveShot', m).addEventListener('click', () => saveBlob(shotName('.jpg'), dataUrlBlob(shot), 'Bilden är sparad.'));
+    $('#gmCopy', m).addEventListener('click', () => { const v = $('#gmPrompt', m).value; gmSave({ prompt:v }); try { navigator.clipboard.writeText(v).then(() => toast('Texten är kopierad.'), () => { $('#gmPrompt', m).select(); toast('Markerad. Kopiera med Ctrl+C / ⌘C.'); }); } catch { $('#gmPrompt', m).select(); } });
+    return;
+  }
+  const m = modal(`<b>Gör verklighetstrogen med Gemini</b>
+    <div class="gm-imgs"><figure><img src="${shot}" alt="Bild av 3D-vyn"><figcaption>Före</figcaption></figure><figure id="gmOut"><div class="gm-wait">Resultatet visas här</div><figcaption>Efter</figcaption></figure></div>
+    <label class="f">Text till Gemini<input type="text" id="gmPrompt" value="${esc(pr.prompt || GM_PROMPT)}"></label>
+    <div class="grid2">
+      <label class="f">Din Gemini API-nyckel<input type="password" id="gmKey" value="${esc(pr.key || '')}" placeholder="AIza…" autocomplete="off"></label>
+      <label class="f">Modell<select id="gmModel">${GEMINI.models.map(([id, n]) => `<option value="${id}" ${id === (pr.model || GEMINI.models[0][0]) ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
+    </div>
+    <div class="hint">Nyckeln skapar du gratis med ditt Google-konto i <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Google AI Studio</a>. Den sparas bara i den här webbläsaren och skickas bara till Google. Bilderna räknas mot ditt Gemini-konto och kan kosta pengar beroende på din plan. Gemini märker alla bilder med en osynlig SynthID-vattenstämpel.</div>
+    <div class="row"><button class="btn primary" id="gmGo">Skicka till Gemini</button><button class="btn" id="gmSaveOut" hidden>Spara resultatet</button><button class="btn small" id="gmForget" ${pr.key ? '' : 'hidden'}>Glöm nyckeln</button><button class="btn" data-close>Stäng</button></div>
+    <div class="status" id="gmSt"></div>`);
+  m.querySelector('.card').style.width = 'min(860px, 100%)';
+  let result = null;
+  $('#gmForget', m).addEventListener('click', e => { gmSave({ key:'' }); $('#gmKey', m).value = ''; e.currentTarget.hidden = true; toast('Nyckeln är borttagen från webbläsaren.'); });
+  $('#gmSaveOut', m).addEventListener('click', () => { if (result) saveBlob(shotName(result.startsWith('data:image/png') ? '.png' : '.jpg'), dataUrlBlob(result), 'Bilden är sparad.'); });
+  $('#gmGo', m).addEventListener('click', async () => {
+    const key = $('#gmKey', m).value.trim(), model = $('#gmModel', m).value, prompt = $('#gmPrompt', m).value.trim() || GM_PROMPT, st = $('#gmSt', m), btn = $('#gmGo', m);
+    if (!key){ st.className = 'status err'; st.textContent = 'Skriv in din API-nyckel från Google AI Studio först.'; return; }
+    gmSave({ key, model, prompt }); $('#gmForget', m).hidden = false;
+    btn.disabled = true; st.className = 'status'; st.textContent = 'Gemini arbetar… det brukar ta 10–40 sekunder.';
+    $('#gmOut', m).querySelector('.gm-wait, img')?.replaceWith(Object.assign(document.createElement('div'), { className:'gm-wait', textContent:'Väntar på Gemini…' }));
+    try {
+      result = await gmCall(key, model, prompt, shot);
+      const img = Object.assign(document.createElement('img'), { src:result, alt:'Verklighetstrogen version från Gemini' });
+      $('#gmOut', m).querySelector('.gm-wait, img').replaceWith(img);
+      $('#gmSaveOut', m).hidden = false; st.textContent = 'Klart.';
+    } catch (e) {
+      st.className = 'status err';
+      st.textContent = /api key|API_KEY|permission|401|403/i.test(e.message) ? 'Nyckeln godtogs inte: ' + e.message : /Failed to fetch|NetworkError|Load failed/i.test(e.message) ? 'Kunde inte nå Gemini. Kontrollera nätverket, eller om något blockerar google.com.' : 'Det gick inte: ' + e.message;
+      $('#gmOut', m).querySelector('.gm-wait').textContent = 'Ingen bild';
+    } finally { btn.disabled = false; }
+  });
+}
+$('#bRender').addEventListener('click', openRender);
+async function saveBlob(fname, blob, okMsg){
+  if (AI.downloads){
+    try { await AI.downloads.save({ filename:fname, data:blob }); toast(okMsg); return; }
+    catch (e) { if (e?.code === 'declined'){ toast('Sparandet avbröts.'); return; } }
+  }
+  try { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = fname; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000); toast(okMsg); } catch { toast('Bilden kunde inte sparas. Högerklicka på den och välj Spara bild.'); }
 }
 async function saveFile(fname, data, okMsg){
   if (AI.downloads){
