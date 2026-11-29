@@ -114,6 +114,13 @@ input[type=range]{width:100%;accent-color:var(--accent)}
 .hud{position:absolute;left:10px;bottom:10px;font-family:var(--f-mono);font-size:11px;color:var(--muted);background:color-mix(in srgb, var(--panel) 85%, transparent);padding:3px 7px;border-radius:5px;pointer-events:none}
 .tiphud{position:absolute;left:50%;top:10px;transform:translateX(-50%);font-size:12px;background:var(--ink);color:var(--panel);padding:5px 10px;border-radius:6px;max-width:calc(100% - 20px);text-align:center;pointer-events:none}
 .zoom{position:absolute;right:10px;bottom:10px;display:grid;gap:4px}
+.renderbtn{position:absolute;right:10px;top:10px;z-index:3;box-shadow:0 2px 10px rgba(0,0,0,.15)}
+.gm-imgs{display:grid;grid-template-columns:1fr 1fr;gap:8px;align-items:start}
+.gm-imgs figure{margin:0;display:grid;gap:4px;min-width:0}
+.gm-imgs img{width:100%;height:auto;border-radius:6px;border:1px solid var(--line);background:var(--field)}
+.gm-imgs figcaption{font-size:11px;color:var(--muted)}
+.gm-wait{display:grid;place-items:center;aspect-ratio:16/10;border:1px dashed var(--line);border-radius:6px;font-size:12px;color:var(--muted);text-align:center;padding:8px}
+@media (max-width:600px){ .gm-imgs{grid-template-columns:1fr} }
 .zoom .btn{width:32px;justify-content:center;padding:4px 0}
 .cross{position:absolute;left:50%;top:50%;width:14px;height:14px;margin:-7px 0 0 -7px;pointer-events:none}
 .cross::before,.cross::after{content:"";position:absolute;background:#fff;mix-blend-mode:difference}
@@ -154,3 +161,7 @@ input[type=range]{width:100%;accent-color:var(--accent)}
   .panel{overflow:visible}
 }
 @media (prefers-reduced-motion: reduce){ *{transition:none!important} }
+.floorbar{position:absolute;left:10px;top:50%;transform:translateY(-50%);display:grid;gap:4px;z-index:2}
+.floorbar button{font:inherit;font-size:12px;font-weight:500;padding:5px 9px;border-radius:6px;border:1px solid var(--line);background:color-mix(in srgb, var(--panel) 92%, transparent);color:var(--ink);cursor:pointer;max-width:120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.floorbar button[aria-pressed="true"]{background:var(--ink);color:var(--panel);border-color:var(--ink)}
+.floorbar [data-fladd]{color:var(--muted)}
